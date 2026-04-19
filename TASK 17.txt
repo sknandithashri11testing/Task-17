@@ -1,0 +1,129 @@
+TASK 17:
+
+Pytest Configuration
+
+[pytest]
+addopts = --html=reports/zen_report.html --self-contained-html
+
+
+Base Page (OOPS + Explicit Wait)
+from playwright.sync_api import Page, expect, TimeoutError
+
+class BasePage:
+    def __init__(self, page: Page):
+        self.page = page
+
+    def wait_for_element(self, locator):
+        try:
+            expect(locator).to_be_visible(timeout=5000)
+        except TimeoutError:
+            raise Exception("Element not visible within timeout")
+
+Login Page (POM):
+from playwright.sync_api import expect
+from pages.base_page import BasePage
+
+class LoginPage(BasePage):
+
+    def __init__(self, page):
+        super().__init__(page)
+        self.username = page.locator("#username")
+        self.password = page.locator("#password")
+        self.submit = page.locator("#loginBtn")
+        self.error = page.locator("#error")
+
+    def load(self, url):
+        self.page.goto(url)
+
+    def login(self, user, pwd):
+        self.username.fill(user)
+        self.password.fill(pwd)
+        self.submit.click()
+
+    def validate_inputs(self):
+        return self.username.is_enabled() and self.password.is_enabled()
+
+    def validate_submit_button(self):
+        return self.submit.is_enabled()
+
+    def validate_error_message(self):
+        expect(self.error).to_be_visible()
+
+Home Page (Logout):
+from pages.base_page import BasePage
+from playwright.sync_api import expect
+
+class HomePage(BasePage):
+
+    def __init__(self, page):
+        super().__init__(page)
+        self.logout_btn = page.locator("#logout")
+
+    def logout(self):
+        self.logout_btn.click()
+
+    def verify_logout(self):
+        expect(self.page).to_have_url(lambda url: "login" in url)
+
+
+Pytest Fixtures
+conftest.py
+
+import pytest
+from playwright.sync_api import sync_playwright
+
+@pytest.fixture
+def page():
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=False)
+        context = browser.new_context()
+        page = context.new_page()
+        yield page
+        browser.close()
+
+
+Test Cases – Login Validations:
+
+from pages.login_page import LoginPage
+
+ZEN_URL = "https://your-zen-portal-url"
+
+def test_successful_login(page):
+    login = LoginPage(page)
+    login.load(ZEN_URL)
+    login.login("valid_user", "valid_password")
+    assert "dashboard" in page.url
+
+
+def test_unsuccessful_login(page):
+    login = LoginPage(page)
+    login.load(ZEN_URL)
+    login.login("invalid", "invalid")
+    login.validate_error_message()
+
+
+def test_validate_username_password_fields(page):
+    login = LoginPage(page)
+    login.load(ZEN_URL)
+    assert login.validate_inputs()
+
+
+def test_validate_submit_button(page):
+    login = LoginPage(page)
+    login.load(ZEN_URL)
+    assert login.validate_submit_button()
+
+
+Test Case – Logout Validation:
+
+from pages.login_page import LoginPage
+from pages.home_page import HomePage
+
+def test_logout_functionality(page):
+    login = LoginPage(page)
+    login.load("https://your-zen-portal-url")
+    login.login("valid_user", "valid_password")
+
+    home = HomePage(page)
+    home.logout()
+    home.verify_logout()
